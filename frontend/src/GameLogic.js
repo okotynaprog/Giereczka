@@ -1,110 +1,104 @@
 export const CELL_TYPE = {
-    LOOT_SMALL: 1,
-    LOOT_BIG: 2,
-    ANOMALY: 3,
-    GOLDEN_WORM: 4,
+    SAFE: 1, 
+    ANOMALY: 3, 
+    GOLDEN_WORM: 4, 
+    REVEALED: 99
 };
 
 export class GameLogic {
-    // Konstruktor teraz przyjmuje liczbę anomalii (domyślnie 6)
-    constructor(rows = 6, cols = 6, anomalyCount = 6) {
+    constructor(rows = 6, cols = 6, settings) {
         this.rows = rows;
         this.cols = cols;
-        this.grid = [];
-        this.score = 0;
+        this.grid = []; 
         this.isGameOver = false;
 
-        // Ustawienia ryzyka
-        this.anomalyCount = anomalyCount;
+        const defaults = { anomalyCount: 6, bet: 100 };
+        this.settings = { ...defaults, ...settings };
 
-        // MNOŻNIK: Startuje od 1.0x przy 4 wirusach. Każdy dodatkowy wirus to +0.2x do wyniku.
-        // Np. 4 wirusy = 1.0x, 10 wirusów = 2.2x
-        this.multiplier = 1 + (this.anomalyCount - 4) * 0.2;
-        // Zaokrąglamy do 1 miejsca po przecinku (np. 1.4)
-        this.multiplier = Math.round(this.multiplier * 10) / 10;
-
-        const totalCells = rows * cols; // 36
+        // EKONOMIA
+        this.currentMultiplier = 1.00;
+        this.currentPayout = this.settings.bet;
+        
+        const totalCells = rows * cols; 
+        this.totalCells = totalCells;
+        this.remainingCells = totalCells; 
+        this.remainingMines = this.settings.anomalyCount;
 
         this.config = {
-            anomalies: this.anomalyCount,
-            lootBig: 5,
-            // Reszta to małe
-            lootSmall: totalCells - this.anomalyCount - 5,
+            anomalies: this.settings.anomalyCount,
+            goldenWorm: 1,
+            safeCount: totalCells - this.settings.anomalyCount - 1
         };
     }
 
     initGame() {
-        this.score = 0;
-        this.isGameOver = false;
         this.grid = [];
         this._generateLevel();
-        console.log(`LOGIC: Ryzyko: ${this.anomalyCount}, Mnożnik: x${this.multiplier}`);
     }
 
     _generateLevel() {
-        // 1. Wirusy (Ilość wybrana przez gracza)
-        for (let i = 0; i < this.config.anomalies; i++) this.grid.push(CELL_TYPE.ANOMALY);
-
-        // 2. Duży Loot
-        for (let i = 0; i < this.config.lootBig; i++) this.grid.push(CELL_TYPE.LOOT_BIG);
-
-        // 3. Mały Loot (wstępnie wypełniamy resztę)
-        for (let i = 0; i < this.config.lootSmall; i++) this.grid.push(CELL_TYPE.LOOT_SMALL);
-
-        // 4. ZŁOTY ROBAK (LOSOWOŚĆ)
-        // Szansa 15% (0.15) na pojawienie się w danej grze
-        if (Math.random() < 0.15) {
-            // Podmieniamy jeden mały loot na złotego robaka
-            // Znajdź indeks pierwszego małego lootu
-            const index = this.grid.indexOf(CELL_TYPE.LOOT_SMALL);
-            if (index !== -1) {
-                this.grid[index] = CELL_TYPE.GOLDEN_WORM;
-                console.log('LOGIC: Złoty Robak został zespawnowany!');
-            }
+        for(let i=0; i < this.config.anomalies; i++) this.grid.push(CELL_TYPE.ANOMALY);
+        for(let i=0; i < this.config.goldenWorm; i++) this.grid.push(CELL_TYPE.GOLDEN_WORM);
+        // Reszta to BEZPIECZNE (Diamenty)
+        while(this.grid.length < this.rows * this.cols) {
+            this.grid.push(CELL_TYPE.SAFE);
         }
-
-        // Tasowanie (Fisher-Yates)
+        // Tasowanie
         for (let j = this.grid.length - 1; j > 0; j--) {
             const r = Math.floor(Math.random() * (j + 1));
             [this.grid[j], this.grid[r]] = [this.grid[r], this.grid[j]];
         }
     }
 
+    getNextDeathChance() {
+        if (this.remainingCells === 0) return 0;
+        let chance = (this.remainingMines / this.remainingCells) * 100;
+        return chance.toFixed(2);
+    }
+
+    calculateNextMultiplier() {
+        // Wzór na Mnożnik (Stake Mines logic)
+        let safeCells = this.remainingCells - this.remainingMines;
+        if(safeCells <= 0) return this.currentMultiplier;
+
+        let probability = safeCells / this.remainingCells;
+        let newMult = this.currentMultiplier * (1 / probability) * 0.99; // 1% house edge
+        
+        return parseFloat(newMult.toFixed(2));
+    }
+
     scanCell(x, y) {
         if (this.isGameOver) return { status: 'GAME_OVER' };
-
         const index = y * this.cols + x;
         const type = this.grid[index];
+        if (type === CELL_TYPE.REVEALED) return { status: 'ALREADY_REVEALED' };
 
-        let result = { x, y, type, scoreAdded: 0, status: 'SAFE', totalScore: this.score };
+        let result = { x, y, type, status: 'SAFE', multiplier: this.currentMultiplier, payout: this.currentPayout };
 
         if (type === CELL_TYPE.ANOMALY) {
             this.isGameOver = true;
             result.status = 'DEAD';
-        } else if (type === CELL_TYPE.GOLDEN_WORM) {
+            this.currentPayout = 0;
+        } 
+        else if (type === CELL_TYPE.GOLDEN_WORM) {
             result.status = 'MINIGAME';
-        } else if (type === CELL_TYPE.LOOT_SMALL) {
-            // Aplikujemy mnożnik
-            let points = Math.floor(50 * this.multiplier);
-            this.score += points;
-            result.scoreAdded = points;
-        } else if (type === CELL_TYPE.LOOT_BIG) {
-            // Aplikujemy mnożnik
-            let points = Math.floor(250 * this.multiplier);
-            this.score += points;
-            result.scoreAdded = points;
+            this.currentMultiplier = this.calculateNextMultiplier();
+            this.currentPayout = Math.floor(this.settings.bet * this.currentMultiplier);
+            this.remainingCells--;
+            this.grid[index] = CELL_TYPE.REVEALED;
         }
-
-        result.totalScore = this.score;
+        else {
+            // BEZPIECZNE (Diament)
+            this.currentMultiplier = this.calculateNextMultiplier();
+            this.currentPayout = Math.floor(this.settings.bet * this.currentMultiplier);
+            
+            this.remainingCells--;
+            this.grid[index] = CELL_TYPE.REVEALED;
+            
+            result.status = 'SAFE';
+            result.multiplier = this.currentMultiplier;
+            result.payout = this.currentPayout;
+        }
         return result;
     }
-
-    revivePlayer(x, y) {
-        const index = y * this.cols + x;
-        if (this.grid[index] === CELL_TYPE.ANOMALY) {
-            this.grid[index] = CELL_TYPE.LOOT_SMALL;
-        }
-        this.isGameOver = false;
-    }
 }
-    

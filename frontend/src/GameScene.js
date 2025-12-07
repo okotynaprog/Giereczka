@@ -6,25 +6,20 @@ export class GameScene extends Phaser.Scene {
         this.tileSize = 65;
         this.gap = 6;
         this.holdTime = 800;
-        this.reviveCost = 100;
         this.isHolding = false;
         this.activeTile = null;
         this.holdTimer = 0;
         this.deadTile = null;
         this.popupGroup = null;
+        this.isProcessing = false;
     }
 
-    // ODBIERANIE DANYCH Z MENU
     init(data) {
-        // Jeśli nie podano (np. debug), domyślnie 6
-        this.startingAnomalies = data.anomalyCount || 6;
+        this.gameSettings = data || { anomalyCount: 5, bet: 100 };
     }
 
     preload() {
-        // ... (Tu skopiuj cały preload z poprzedniej wersji - bez zmian) ...
-        // SKRÓT ŻEBY NIE ZAJMOWAĆ MIEJSCA - UŻYJ TEGO SAMEGO PRELOAD CO WCZEŚNIEJ
         let g = this.make.graphics({ x: 0, y: 0, add: false });
-        // BASIC ASSETS
         g.clear();
         g.lineStyle(2, 0x4a0072, 0.3);
         g.strokeRect(0, 0, 60, 60);
@@ -44,7 +39,6 @@ export class GameScene extends Phaser.Scene {
         g.fillRect(0, 0, 5, 5);
         g.generateTexture('shard_red', 5, 5);
 
-        // ICONS
         g.clear();
         g.fillStyle(0x00ffcc);
         g.lineStyle(2, 0xffffff);
@@ -57,26 +51,6 @@ export class GameScene extends Phaser.Scene {
         g.fillPath();
         g.strokePath();
         g.generateTexture('icon_gem_small', 50, 50);
-        g.clear();
-        g.fillStyle(0xffd700);
-        g.lineStyle(2, 0xffaa00);
-        g.beginPath();
-        g.moveTo(15, 0);
-        g.lineTo(35, 0);
-        g.lineTo(50, 15);
-        g.lineTo(25, 50);
-        g.lineTo(0, 15);
-        g.closePath();
-        g.fillPath();
-        g.strokePath();
-        g.fillStyle(0xffffff, 0.5);
-        g.beginPath();
-        g.moveTo(15, 5);
-        g.lineTo(25, 5);
-        g.lineTo(25, 20);
-        g.closePath();
-        g.fillPath();
-        g.generateTexture('icon_gem_big', 50, 50);
         g.clear();
         g.fillStyle(0xcc0000);
         g.lineStyle(2, 0xff0000);
@@ -123,9 +97,16 @@ export class GameScene extends Phaser.Scene {
         g.fillCircle(30, 22, 3);
         g.generateTexture('icon_worm_gold', 50, 50);
 
-        // --- DRON SKINS ---
         g.clear();
         const currentSkin = localStorage.getItem('echo_equipped_skin') || 'default';
+        let mainColor = 0x00ffcc;
+        if (currentSkin === 'neon') mainColor = 0xff00ff;
+        if (currentSkin === 'tank') mainColor = 0x44aa44;
+        if (currentSkin === 'stealth') mainColor = 0x888888;
+        if (currentSkin === 'hacker') mainColor = 0x00ff00;
+        if (currentSkin === 'inferno') mainColor = 0xff4400;
+        if (currentSkin === 'gold') mainColor = 0xffd700;
+
         if (currentSkin !== 'stealth') {
             g.lineStyle(4, 0x333333);
             g.beginPath();
@@ -135,14 +116,6 @@ export class GameScene extends Phaser.Scene {
             g.lineTo(10, 90);
             g.strokePath();
         }
-        let mainColor = 0x00ffcc;
-        if (currentSkin === 'neon') mainColor = 0xff00ff;
-        if (currentSkin === 'tank') mainColor = 0x44aa44;
-        if (currentSkin === 'stealth') mainColor = 0x888888;
-        if (currentSkin === 'hacker') mainColor = 0x00ff00;
-        if (currentSkin === 'inferno') mainColor = 0xff4400;
-        if (currentSkin === 'gold') mainColor = 0xffd700;
-
         g.lineStyle(2, mainColor);
         g.strokeCircle(10, 10, 12);
         g.strokeCircle(90, 10, 12);
@@ -153,13 +126,11 @@ export class GameScene extends Phaser.Scene {
         g.beginPath();
         switch (currentSkin) {
             case 'gold':
-                g.lineStyle(2, 0xffd700, 0.5);
-                g.strokeCircle(50, 50, 42);
-                g.lineStyle(4, 0xffd700);
                 g.moveTo(50, 10);
                 g.lineTo(90, 80);
                 g.lineTo(50, 60);
                 g.lineTo(10, 80);
+                g.lineTo(50, 10);
                 break;
             case 'neon':
                 g.moveTo(25, 25);
@@ -237,8 +208,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     create() {
-        if (!localStorage.getItem('echo_credits')) localStorage.setItem('echo_credits', 1000);
-
+        this.isProcessing = false;
         this.background = this.add
             .tileSprite(0, 0, this.scale.width, this.scale.height, 'cyber_grid')
             .setOrigin(0);
@@ -246,12 +216,10 @@ export class GameScene extends Phaser.Scene {
         overlay.fillGradientStyle(0x000000, 0x000000, 0x000000, 0x000000, 1, 1, 0, 0);
         overlay.fillRect(0, 0, this.scale.width, this.scale.height);
 
-        // PRZEKAZUJEMY WYBRANĄ LICZBĘ ANOMALII DO LOGIKI
-        this.logic = new GameLogic(6, 6, this.startingAnomalies);
+        this.logic = new GameLogic(6, 6, this.gameSettings);
         this.logic.initGame();
 
-        this.laserGraphics = this.add.graphics();
-        this.laserGraphics.setDepth(25);
+        this.laserGraphics = this.add.graphics().setDepth(25);
         this.drone = this.add.image(this.scale.width / 2, 80, 'drone_icon').setDepth(30);
         this.tweens.add({
             targets: this.drone,
@@ -300,21 +268,19 @@ export class GameScene extends Phaser.Scene {
                 })
                 .setDepth(29);
 
-        this.explosionEmitter = this.add.particles(0, 0, 'shard_cyan', {
-            speed: { min: 150, max: 350 },
-            angle: { min: 0, max: 360 },
-            scale: { start: 1, end: 0 },
-            lifespan: 600,
-            gravityY: 500,
-            quantity: 20,
-            emitting: false,
-        });
-        this.explosionEmitter.setDepth(20);
+        this.explosionEmitter = this.add
+            .particles(0, 0, 'shard_cyan', {
+                speed: { min: 150, max: 350 },
+                quantity: 20,
+                emitting: false,
+            })
+            .setDepth(20);
 
         this.tilesGroup = this.add.group();
         const gridWidth = this.logic.cols * (this.tileSize + this.gap);
+        const gridHeight = this.logic.rows * (this.tileSize + this.gap);
         const startX = (this.scale.width - gridWidth) / 2 + this.tileSize / 2;
-        const startY = 180;
+        const startY = (this.scale.height - gridHeight) / 2 + 50;
 
         for (let y = 0; y < this.logic.rows; y++) {
             for (let x = 0; x < this.logic.cols; x++) {
@@ -335,308 +301,258 @@ export class GameScene extends Phaser.Scene {
             }
         }
 
-        // WYŚWIETLANIE MNOŻNIKA W GRZE
-        let multi = this.logic.multiplier;
-        this.add.text(20, 40, `RISK: x${multi}`, { font: '20px Courier', fill: '#ff00ff' });
-
-        this.scoreText = this.add.text(20, this.scale.height - 80, 'SESSION: 0 MB', {
-            font: '24px Courier',
-            fill: '#00ffcc',
-            fontStyle: 'bold',
-        });
-        this.statusText = this.add.text(20, this.scale.height - 40, 'STATUS: IDLE', {
-            font: '18px Courier',
-            fill: '#aaaaaa',
-        });
-        this.scoreText.setDepth(40);
-        this.statusText.setDepth(40);
-
-        this.cashOutBtn = this.add
-            .text(this.scale.width - 20, this.scale.height - 60, '[ UPLOAD & EXIT ]', {
+        this.multText = this.add
+            .text(20, this.scale.height - 90, 'MNOŻNIK: x1.00', {
                 font: '20px Courier',
-                fill: '#000000',
-                backgroundColor: '#00ffcc',
-                padding: { x: 10, y: 10 },
+                fill: '#00ffcc',
                 fontStyle: 'bold',
             })
+            .setDepth(40);
+        this.payoutText = this.add
+            .text(
+                this.scale.width - 20,
+                this.scale.height - 90,
+                `WYGRANA: ${this.logic.currentPayout} 💎`,
+                { font: '20px Courier', fill: '#ffd700', fontStyle: 'bold' }
+            )
             .setOrigin(1, 0)
-            .setInteractive({ useHandCursor: true });
-        this.cashOutBtn.on('pointerdown', () => this.cashOut());
-
-        this.createRevivePopup();
-    }
-
-    // ... (RESZTA METOD GameScene TAKA SAMA JAK WCZEŚNIEJ: createRevivePopup, update, handleScanResult itd.)
-    // Skopiuj je z poprzedniej działającej wersji, bo się nie zmieniły logicznie,
-    // tylko preload i init uległy zmianie.
-    // ...
-    createRevivePopup() {
-        this.popupGroup = this.add.group();
-        const centerX = this.scale.width / 2;
-        const centerY = this.scale.height / 2;
-
-        let blocker = this.add
-            .rectangle(centerX, centerY, this.scale.width, this.scale.height, 0x000000, 0.85)
-            .setDepth(100)
-            .setInteractive();
-        let windowBg = this.add
-            .rectangle(centerX, centerY, 360, 280, 0x111111)
-            .setStrokeStyle(4, 0xff00ff)
-            .setDepth(101);
-        let title = this.add
-            .text(centerX, centerY - 70, 'SYSTEM CRITICAL!', {
-                font: '28px Courier',
-                fill: '#ff0000',
-                fontStyle: 'bold',
-            })
-            .setOrigin(0.5)
-            .setDepth(102);
-        let desc = this.add
-            .text(centerX, centerY - 20, 'USE ANTI-VIRUS?', {
+            .setDepth(40);
+        this.riskText = this.add
+            .text(this.scale.width / 2, this.scale.height - 30, 'RYZYKO: 0%', {
                 font: '20px Courier',
-                fill: '#ffffff',
+                fill: '#fff',
+                fontStyle: 'bold',
             })
             .setOrigin(0.5)
-            .setDepth(102);
-        this.costText = this.add
-            .text(centerX, centerY + 20, `COST: ${this.reviveCost} CREDITS`, {
+            .setDepth(40);
+        this.statusText = this.add
+            .text(20, this.scale.height - 40, 'STATUS: GOTOWY', {
                 font: '18px Courier',
-                fill: '#ff00ff',
+                fill: '#aaaaaa',
             })
-            .setOrigin(0.5)
-            .setDepth(102);
+            .setDepth(40);
 
-        let btnYesBg = this.add
-            .rectangle(centerX - 80, centerY + 90, 120, 50, 0x00ff00)
-            .setDepth(103)
+        this.cashOutGroup = this.add
+            .container(this.scale.width / 2, this.scale.height - 140)
+            .setDepth(1000);
+
+        let btnBg = this.add
+            .rectangle(0, 0, 280, 60, 0x00aa00)
             .setInteractive({ useHandCursor: true });
-        let btnYesText = this.add
-            .text(centerX - 80, centerY + 90, 'YES', {
-                font: '24px Courier',
-                fill: '#000000',
-                fontStyle: 'bold',
-            })
-            .setOrigin(0.5)
-            .setDepth(103);
-        btnYesBg.on('pointerover', () => btnYesBg.setFillStyle(0x00cc00));
-        btnYesBg.on('pointerout', () => btnYesBg.setFillStyle(0x00ff00));
-        btnYesBg.on('pointerdown', () => {
-            console.log('YES');
-            this.tryRevive();
-        });
+        this.cashOutText = this.add
+            .text(0, 0, '💸 WYPŁAĆ', { font: '28px Courier', fill: '#fff', fontStyle: 'bold' })
+            .setOrigin(0.5);
 
-        let btnNoBg = this.add
-            .rectangle(centerX + 80, centerY + 90, 120, 50, 0xff0000)
-            .setDepth(103)
-            .setInteractive({ useHandCursor: true });
-        let btnNoText = this.add
-            .text(centerX + 80, centerY + 90, 'NO', {
-                font: '24px Courier',
-                fill: '#000000',
-                fontStyle: 'bold',
-            })
-            .setOrigin(0.5)
-            .setDepth(103);
-        btnNoBg.on('pointerover', () => btnNoBg.setFillStyle(0xcc0000));
-        btnNoBg.on('pointerout', () => btnNoBg.setFillStyle(0xff0000));
-        btnNoBg.on('pointerdown', () => {
-            console.log('NO');
-            this.gameOver();
-        });
+        this.cashOutGroup.add([btnBg, this.cashOutText]);
+        this.cashOutGroup.setVisible(false);
 
-        this.popupGroup.addMultiple([
-            blocker,
-            windowBg,
-            title,
-            desc,
-            this.costText,
-            btnYesBg,
-            btnYesText,
-            btnNoBg,
-            btnNoText,
-        ]);
-        this.popupGroup.setVisible(false);
+        btnBg.on('pointerdown', () => this.cashOut());
+        btnBg.on('pointerover', () => btnBg.setFillStyle(0x00ff00));
+        btnBg.on('pointerout', () => btnBg.setFillStyle(0x00aa00));
+
+        this.updateHUD();
     }
 
-    update(time, delta) {
+    updateHUD() {
+        this.multText.setText(`MNOŻNIK: x${this.logic.currentMultiplier.toFixed(2)}`);
+        this.payoutText.setText(`WYGRANA: ${this.logic.currentPayout} 💎`);
+
+        let risk = this.logic.getNextDeathChance();
+        this.riskText.setText(`SZANSA NA ZGON: ${risk}%`);
+        if (risk < 20) this.riskText.setColor('#00ff00');
+        else if (risk < 50) this.riskText.setColor('#ffff00');
+        else this.riskText.setColor('#ff0000');
+
+        if (this.logic.currentMultiplier > 1.0 && !this.logic.isGameOver && !this.isProcessing) {
+            this.cashOutGroup.setVisible(true);
+            this.cashOutText.setText(`💸 WYPŁAĆ ${this.logic.currentPayout}`);
+        } else {
+            this.cashOutGroup.setVisible(false);
+        }
+    }
+
+    cashOut() {
+        if (this.isProcessing) return;
+        this.isProcessing = true;
+
+        let currentCredits = parseInt(localStorage.getItem('echo_credits') || 0);
+        let winAmount = this.logic.currentPayout;
+        localStorage.setItem('echo_credits', currentCredits + winAmount);
+
+        // === ZAPISZ HIGHSCORE ===
+        let currentHighscore = parseInt(localStorage.getItem('echo_highscore') || 0);
+        if (winAmount > currentHighscore) {
+            localStorage.setItem('echo_highscore', winAmount);
+        }
+
+        this.cashOutGroup.setVisible(false);
+        this.statusText.setText('WYPŁACONO!');
+
+        let winLabel = this.add
+            .text(this.scale.width / 2, this.scale.height / 2, `+${winAmount} 💎`, {
+                font: '60px Courier',
+                fill: '#00ff00',
+                stroke: '#000',
+                strokeThickness: 6,
+            })
+            .setOrigin(0.5)
+            .setDepth(2000);
+
+        this.tweens.add({
+            targets: winLabel,
+            y: winLabel.y - 100,
+            alpha: 0,
+            duration: 1000,
+            ease: 'Power2',
+        });
+
+        this.time.delayedCall(1000, () => {
+            this.scene.start('MenuScene');
+        });
+    }
+
+    update(t, d) {
+        if (this.isProcessing) return;
         this.background.tilePositionY -= 0.5;
-        this.background.tilePositionX += 0.2;
         this.laserGraphics.clear();
         if (this.isHolding && this.activeTile && !this.activeTile.isRevealed) {
-            this.holdTimer += delta;
-            let angle = Phaser.Math.Angle.Between(
+            this.holdTimer += d;
+            if (this.holdTimer >= this.holdTime) this.completeScan();
+            const angle = Phaser.Math.Angle.Between(
                 this.drone.x,
                 this.drone.y,
                 this.activeTile.x,
                 this.activeTile.y
             );
             this.drone.setRotation(angle + Math.PI / 2);
-            const lineWidth = Phaser.Math.Between(2, 6);
-            this.laserGraphics.lineStyle(lineWidth, 0x00ffcc, 0.8);
+            const lw = Phaser.Math.Between(2, 6);
+            this.laserGraphics.lineStyle(lw, 0x00ffcc, 0.8);
             this.laserGraphics.lineBetween(
                 this.drone.x,
                 this.drone.y,
                 this.activeTile.x,
                 this.activeTile.y
             );
-            this.laserGraphics.lineStyle(1, 0xffffff, 1);
-            this.laserGraphics.lineBetween(
-                this.drone.x,
-                this.drone.y,
-                this.activeTile.x,
-                this.activeTile.y
-            );
-            if (!this.activeTile.origX) {
-                this.activeTile.origX = this.activeTile.x;
-                this.activeTile.origY = this.activeTile.y;
-            }
-            this.activeTile.x = this.activeTile.origX + (Math.random() * 6 - 3);
-            this.activeTile.y = this.activeTile.origY + (Math.random() * 6 - 3);
-            if (this.holdTimer >= this.holdTime) this.completeScan();
         } else {
             this.drone.rotation = Phaser.Math.Angle.RotateTo(this.drone.rotation, 0, 0.05);
         }
     }
 
-    startScan(tile) {
-        if (tile.isRevealed || this.logic.isGameOver) return;
-        this.isHolding = true;
-        this.activeTile = tile;
-        this.holdTimer = 0;
-        this.statusText.setText('STATUS: LASER DRILLING...');
+    startScan(t) {
+        if (!this.isProcessing && !t.isRevealed && !this.logic.isGameOver) {
+            this.isHolding = true;
+            this.activeTile = t;
+            this.holdTimer = 0;
+            this.statusText.setText('WIERCENIE...');
+        }
     }
     stopScan() {
-        if (this.activeTile && this.activeTile.origX) {
-            this.activeTile.x = this.activeTile.origX;
-            this.activeTile.y = this.activeTile.origY;
-        }
         this.isHolding = false;
         this.activeTile = null;
         this.laserGraphics.clear();
-        if (!this.logic.isGameOver) this.statusText.setText('STATUS: IDLE');
+        if (!this.logic.isGameOver && !this.isProcessing) this.statusText.setText('STATUS: GOTOWY');
     }
     completeScan() {
         this.isHolding = false;
         this.laserGraphics.clear();
-        const tile = this.activeTile;
-        const result = this.logic.scanCell(tile.gridX, tile.gridY);
-        this.handleScanResult(tile, result);
+        const r = this.logic.scanCell(this.activeTile.gridX, this.activeTile.gridY);
+        this.handleScanResult(this.activeTile, r);
+    }
+    showFloatingText(x, y, message, color) {
+        let text = this.add
+            .text(x, y, message, {
+                font: '24px Courier',
+                fill: color,
+                stroke: '#000',
+                strokeThickness: 4,
+            })
+            .setOrigin(0.5)
+            .setDepth(50);
+        this.tweens.add({
+            targets: text,
+            y: y - 80,
+            alpha: 0,
+            duration: 1500,
+            ease: 'Power1',
+            onComplete: () => text.destroy(),
+        });
+    }
+
+    // --- NOWA FUNKCJA: ODKRYJ CAŁĄ MAPĘ ---
+    revealMap() {
+        this.tilesGroup.getChildren().forEach(tile => {
+            if (!tile.isRevealed) {
+                // Pobieramy prawdziwy typ z logiki
+                const type = this.logic.grid[tile.gridY * this.logic.cols + tile.gridX];
+
+                tile.setVisible(false); // Ukryj zakrywacz
+
+                // Pokaż co tam było (w wersji wyblakłej, żeby odróżnić od tego w co kliknąłeś)
+                let iconKey = 'icon_gem_small';
+                let alpha = 0.3; // Ciemne
+
+                if (type === CELL_TYPE.ANOMALY) {
+                    iconKey = 'icon_virus';
+                    alpha = 0.5;
+                } else if (type === CELL_TYPE.GOLDEN_WORM) {
+                    iconKey = 'icon_worm_gold';
+                }
+
+                this.add.image(tile.x, tile.y, iconKey).setScale(0.8).setAlpha(alpha).setDepth(5);
+            }
+        });
     }
 
     handleScanResult(tile, result) {
+        if (result.status === 'ALREADY_REVEALED') return;
         tile.isRevealed = true;
-        if (tile.origX) {
-            tile.x = tile.origX;
-            tile.y = tile.origY;
-        }
-
-        if (result.status === 'DEAD') this.explosionEmitter.setTexture('shard_red');
-        else this.explosionEmitter.setTexture('shard_cyan');
-        this.explosionEmitter.emitParticleAt(tile.x, tile.y, 30);
         tile.setVisible(false);
 
-        let iconKey = '';
+        let iconKey = 'icon_gem_small';
         if (result.status === 'DEAD') iconKey = 'icon_virus';
-        else if (result.type === CELL_TYPE.GOLDEN_WORM) iconKey = 'icon_worm_gold';
-        else if (result.type === CELL_TYPE.LOOT_BIG) iconKey = 'icon_gem_big';
-        else if (result.type === CELL_TYPE.LOOT_SMALL) iconKey = 'icon_gem_small';
+        else if (result.status === 'MINIGAME') iconKey = 'icon_worm_gold';
 
-        if (iconKey !== '') {
-            this.currentIcon = this.add.image(tile.x, tile.y, iconKey);
-            this.currentIcon.setScale(0);
-            this.tweens.add({
-                targets: this.currentIcon,
-                scaleX: 0.8,
-                scaleY: 0.8,
-                duration: 400,
-                ease: 'Back.out',
-            });
-            if (result.type === CELL_TYPE.GOLDEN_WORM)
-                this.tweens.add({
-                    targets: this.currentIcon,
-                    angle: 360,
-                    duration: 1000,
-                    repeat: -1,
-                });
-            if (result.status === 'DEAD')
-                this.tweens.add({
-                    targets: this.currentIcon,
-                    angle: 10,
-                    duration: 100,
-                    yoyo: true,
-                    repeat: -1,
-                });
-        }
+        let icon = this.add.image(tile.x, tile.y, iconKey).setScale(0).setDepth(10);
+        this.tweens.add({ targets: icon, scaleX: 0.8, scaleY: 0.8, duration: 300 });
 
-        if (result.type === CELL_TYPE.GOLDEN_WORM) {
-            this.statusText.setText('ANOMALY BREACH!');
+        if (result.status === 'MINIGAME') {
+            this.isProcessing = true;
+            this.cashOutGroup.setVisible(false);
+            this.statusText.setText('ZŁOTA ANOMALIA!');
             this.statusText.setColor('#ffd700');
-            this.cashOutBtn.setVisible(false);
-            let currentSession = this.logic.score;
-            let totalSaved = parseInt(localStorage.getItem('echo_total_score') || 0);
-            localStorage.setItem('echo_total_score', totalSaved + currentSession);
+            this.tweens.add({ targets: icon, angle: 360, duration: 1000, repeat: -1 });
             this.time.delayedCall(1500, () => this.scene.start('MinigameScene'));
             return;
         }
 
         if (result.status === 'DEAD') {
-            this.deadTile = tile;
+            this.isProcessing = true;
+            this.explosionEmitter.setTexture('shard_red');
+            this.explosionEmitter.emitParticleAt(tile.x, tile.y, 30);
             this.cameras.main.shake(600, 0.03);
-            this.statusText.setText('STATUS: MALWARE DETECTED!');
+            this.cashOutGroup.setVisible(false);
+            this.statusText.setText('ZAGROŻENIE! ZGON!');
             this.statusText.setColor('#ff0000');
-            this.cashOutBtn.setVisible(false);
-            this.time.delayedCall(1000, () => this.popupGroup.setVisible(true));
-        } else {
-            if (result.type === CELL_TYPE.LOOT_BIG) this.statusText.setText('STATUS: JACKPOT!');
-            else this.statusText.setText('STATUS: DATA MINED');
-            this.scoreText.setText(`SESSION: ${result.totalScore} MB`);
-        }
-    }
 
-    tryRevive() {
-        let credits = parseInt(localStorage.getItem('echo_credits') || 0);
-        if (credits >= this.reviveCost) {
-            credits -= this.reviveCost;
-            localStorage.setItem('echo_credits', credits);
-            const tile = this.deadTile;
-            if (tile) {
-                this.logic.revivePlayer(tile.gridX, tile.gridY);
-                if (this.currentIcon) this.currentIcon.destroy();
-                tile.setVisible(true);
-                tile.setTexture('tile_hidden');
-                tile.setAlpha(0.3);
-                tile.setTint(0xffffff);
-                tile.isRevealed = true;
-            }
-            this.popupGroup.setVisible(false);
-            this.statusText.setText('SYSTEM RESTORED');
-            this.statusText.setColor('#00ff00');
-            this.cashOutBtn.setVisible(true);
-        } else {
-            this.cameras.main.shake(100);
-            this.costText.setText('NO CREDITS!');
-            this.costText.setColor('#ff0000');
-            this.time.delayedCall(1000, () => {
-                this.costText.setText(`COST: ${this.reviveCost} CREDITS`);
-                this.costText.setColor('#ff00ff');
-            });
-        }
-    }
+            // ODKRYCIE MAPY
+            this.revealMap();
 
-    gameOver() {
-        this.scene.start('MenuScene');
-    }
-    cashOut() {
-        if (this.logic.score === 0) {
-            this.statusText.setText('NO DATA TO UPLOAD!');
-            return;
+            // === ZAPISZ WYNIK (mimo że przegrałeś, liczy się postęp) ===
+            let currentTotalMB = parseInt(localStorage.getItem('echo_total_score') || 0);
+            let sessionScore =
+                this.logic.currentMultiplier > 1
+                    ? Math.floor(this.logic.currentMultiplier * 10)
+                    : 0; // Przeliczenie na MB
+            localStorage.setItem('echo_total_score', currentTotalMB + sessionScore);
+
+            this.time.delayedCall(2500, () => this.scene.start('MenuScene'));
+        } else {
+            this.explosionEmitter.setTexture('shard_cyan');
+            this.explosionEmitter.emitParticleAt(tile.x, tile.y, 30);
+            this.showFloatingText(tile.x, tile.y, `x${result.multiplier.toFixed(2)}`, '#00ffcc');
+            this.statusText.setText('CZYSTO');
+            this.statusText.setColor('#00ffcc');
         }
-        let totalSaved = parseInt(localStorage.getItem('echo_total_score') || 0);
-        localStorage.setItem('echo_total_score', totalSaved + this.logic.score);
-        this.statusText.setText('UPLOADING DATA...');
-        this.statusText.setColor('#00ffcc');
-        this.cashOutBtn.setVisible(false);
-        this.cameras.main.fade(1000, 0, 0, 0);
-        this.time.delayedCall(1000, () => this.scene.start('MenuScene'));
+        this.updateHUD();
     }
 }
